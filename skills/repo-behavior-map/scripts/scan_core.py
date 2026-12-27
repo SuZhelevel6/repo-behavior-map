@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Read-only, offline source inventory. Python 3.9+, POSIX (dir_fd + O_NOFOLLOW)."""
-import argparse
+
 from collections import Counter, defaultdict
 import hashlib
-import json
+
 import os
 from pathlib import Path
 import re
 import stat
-import sys
+
 
 # Deliberately avoid reading arbitrary files, external links and credential stores.
 LIMIT = 4 * 1024 * 1024
 EXCLUDED = set("""
 .git .hg .svn .idea .vscode .gradle .kotlin .cxx .cache .venv venv __pycache__
 .pytest_cache .mypy_cache .tox .next .nuxt .turbo .dart_tool .build .codegraph
-.gitnexus node_modules vendor Pods target dist out coverage DerivedData
+.gitnexus node_modules vendor Pods target dist out coverage DerivedData .codewiki .rbm
 """.split())
 MARKERS = set("""
 settings.gradle settings.gradle.kts build.gradle build.gradle.kts pom.xml
@@ -38,6 +38,7 @@ LANG = {
         'C': 'c h', 'C++': 'cc cpp cxx hh hpp', 'C#': 'cs', 'F#': 'fs',
         'Dart': 'dart', 'PHP': 'php', 'Ruby': 'rb', 'Lua': 'lua',
         'SQL': 'sql', 'Protobuf': 'proto', 'GraphQL': 'graphql gql',
+        'Text': 'txt', 'SwiftUI': 'swiftui',
         'Shell': 'sh zsh bash', 'CMake': 'cmake', 'Markdown': 'md mdx',
         'YAML': 'yml yaml', 'TOML': 'toml', 'JSON': 'json jsonc', 'reStructuredText': 'rst',
         'MSBuild': 'csproj fsproj vbproj'
@@ -60,7 +61,7 @@ def ignore(name, directory, rel):
     return ''
 
 
-def scan(root_fd, scope, batch_size):
+def scan(root_fd, scope, batch_size, on_text=None):
     files, unknown, skipped, large = [], [], [], []
     markers = defaultdict(list)
 
@@ -72,6 +73,9 @@ def scan(root_fd, scope, batch_size):
         regular, children = [], []
         for name in names:
             rel = str(folder / name)
+            if re.search(r'[\x00-\x1f\x7f\ud800-\udfff\\]', name):
+                reject(ascii(rel), '特殊路径字符')
+                continue
             try:
                 info = os.stat(name, dir_fd=fd, follow_symlinks=False)
             except OSError:
@@ -126,7 +130,7 @@ def scan(root_fd, scope, batch_size):
                     reject(rel, '可能为二进制或非 UTF-8')
                     continue
                 try:
-                    data.decode('utf-8')
+                    source = data.decode('utf-8')
                 except UnicodeDecodeError:
                     reject(rel, '非 UTF-8 文本', unknown)
                     continue
@@ -135,6 +139,8 @@ def scan(root_fd, scope, batch_size):
                     large.append(rel)
                 files.append(dict(path=rel, language=language, lines=lines, bytes=len(data),
                                   module=module, sha256=hashlib.sha256(data).hexdigest()))
+                if on_text:
+                    on_text(files[-1], source)
         for name in children:
             try:
                 child = os.open(name, DIR_FLAGS, dir_fd=fd)
@@ -171,80 +177,3 @@ def scan(root_fd, scope, batch_size):
                 skipped=skipped, large_files=sorted(large))
 
 
-def md(data):
-    def tag(text):
-        return '`' + re.sub(r'[`|\x00-\x1f\x7f]', lambda m: '%%%02X' % ord(m[0]), text) + '`'
-    s = data['summary']
-    rows = ['# 项目盘点', '', f"分析范围　{tag(data['scope'])}　·　每批最多 {data['batch_size']} 个文件", '',
-            f"**{s['modules']:,} 个分组 · {s['files']:,} 个候选文件 · {s['lines']:,} 行文本 · {s['batches']:,} 批**",
-            '', '> 本页只统计已识别的文本文件，包含工程配置和文档。未解析调用关系，也不代表需求或交互覆盖率。', '',
-            '## 文件类型', '', '　·　'.join(f'{k} {v:,}' for k,v in s['languages'].items()) or '未发现已支持的文件。',
-            '', '## 模块与分析批次', '', '优先按最近的工程清单分组，无清单时按范围内顶层目录分组。分组不等于业务模块。', '',
-            '| 模块或目录 | 清单 | 文件 | 行数 | 批次 |', '| --- | --- | ---: | ---: | --- |']
-    for m in data['modules']:
-        ids = m['batches']
-        batch = (ids[0]+'–'+ids[-1]) if len(ids)>1 else (ids[0] if ids else '无')
-        labels = '、'.join(tag(Path(x).name) for x in m['markers']) or '按目录'
-        rows.append(f"| {tag(m['id'])} | {labels} | {m['files']:,} | {m['lines']:,} | {batch} |")
-    rows += ['', '## 待核对的范围', '', '每类最多列出 12 项。整批跳过的目录记为一项，未枚举内部文件。', '']
-    for key, label in [('large_files','大文件（至少 1,000 行或 1 MiB，超过 4 MiB 未读取）'), ('unknown','未知类型或编码'), ('skipped','排除或无法读取')]:
-        items = data[key]
-        rows.extend([f'### {label} · {len(items):,} 项', ''])
-        for x in items[:12]:
-            rows.append('- '+(tag(x) if isinstance(x,str) else tag(x['path'])+'　'+x['reason']))
-        if not items:
-            rows.append('无。')
-        rows.append('')
-    rows += ['[完整清单与文件批次](inventory.json)', '']
-    return '\n'.join(rows)
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('root', type=Path)
-    p.add_argument('--scope', default='.', type=Path)
-    p.add_argument('--out', required=True, type=Path)
-    p.add_argument('--batch-size', default=30, type=int)
-    a = p.parse_args()
-    if os.name != 'posix' or not hasattr(os, 'O_NOFOLLOW') or os.listdir not in os.supports_fd:
-        p.error('需要支持目录文件描述符和 O_NOFOLLOW 的 POSIX 平台')
-    if a.batch_size < 1 or a.scope.is_absolute() or '..' in a.scope.parts:
-        p.error('批大小必须为正整数，范围必须为根目录内的相对目录，不允许 ..')
-    if a.root.is_symlink() or not a.root.is_dir():
-        p.error('ROOT 必须是实际目录')
-    root, out = a.root.resolve(strict=True), a.out.resolve()
-    if (out == root or root in out.parents or a.out.is_symlink() or '..' in a.out.parts
-            or a.root.absolute() in a.out.absolute().parents
-            or any(path.exists() and root.samefile(path) for path in (out, *out.parents))):
-        p.error('输出目录必须在 ROOT 外，且不能为符号链接或包含 ..')
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        p.error('输出目录必须位于 ROOT 外且为空')
-    fd = os.open(root, DIR_FLAGS)
-    try:
-        for i, part in enumerate(a.scope.parts):
-            if ignore(part, True, str(Path(*a.scope.parts[:i+1]))):
-                p.error('指定的范围属于默认排除目录')
-            child = os.open(part, DIR_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        data = scan(fd, a.scope, a.batch_size)
-    finally:
-        os.close(fd)
-    index = md(data).encode('utf-8', 'backslashreplace')
-    out.mkdir(parents=True, exist_ok=True)
-    if out.resolve() != out or any(out.iterdir()):
-        p.error('扫描期间输出目录发生变化')
-    with (out/'inventory.json').open('x', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=True, indent=2)
-        f.write('\n')
-    with (out/'INDEX.md').open('xb') as f:
-        f.write(index)
-    print(f"已登记 {data['summary']['files']} 个文件，分成 {len(data['batches'])} 批。")
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (OSError, RuntimeError) as exc:
-        print(f'盘点失败：{exc}', file=sys.stderr)
-        sys.exit(2)

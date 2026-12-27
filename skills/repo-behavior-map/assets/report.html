@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>项目行为与需求核对</title><style>%%STYLE%%</style></head>
+<body>
+<header class="frame">
+<div class="brand"><svg width="31" height="31" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 8v13q0 6 6 6h14M8 16h9l11-8"/><circle cx="8" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="27" r="4" fill="currentColor"/></svg>项目行为分析</div>
+<div id="tagline"></div>
+</header>
+<main class="frame">
+<div class="hero"><div><div id="scope" class="fine"></div><h1 id="title"></h1><div id="caption"></div></div>
+<span id="workstate" class="status"></span></div>
+<div id="stats"></div><div class="between"><div id="notice" role="status"></div><button type="button" class="notes-link" id="notes-panel">审核意见</button></div>
+<div class="tabs" role="navigation" aria-label="阅读视图" id="tabs"></div>
+<div id="stage"></div>
+<footer><div id="source"></div><a href="#top" id="toTop">回到开头 ↑</a></footer>
+</main>
+<dialog id="drawer" aria-label="详情"><div class="drawer-bar"><button id="back" type="button">上一个</button><span id="trail"></span><button id="close" type="button">关闭</button></div><div id="detail"></div></dialog>
+<noscript>请用浏览器打开，或直接阅读同目录中的 Markdown 版。</noscript>
+<script type="application/json" id="model">%%PAYLOAD%%</script><script>%%APP%%</script></body></html>
