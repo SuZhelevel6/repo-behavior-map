@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目行为分析"
+  short_description: "从整仓或指定模块还原带源码证据的业务规则、交互路径与待查项"
+  default_prompt: "使用 $repo-behavior-map 分析当前项目，输出可浏览的规则报告和 AI 可读数据，标明未核实的部分。"
