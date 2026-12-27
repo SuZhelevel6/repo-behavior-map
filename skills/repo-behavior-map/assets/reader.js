@@ -60,7 +60,7 @@ function overview(){
  const headline=m.topic||chapters.slice(0,4).map(x=>x.title).join(' · ')||'已完成盘点，尚待登记行为。'
  para(left,tiny(headline,135))
  const actions=row(left,'lead-actions')
- if(aux.starters.length)btn(actions,'走一遍完整流程　→',()=>openFlow(aux.starters[0]),'primary')
+ if(aux.starters.length)btn(actions,'查看交互全图　→',()=>openFlow(aux.starters[0]),'primary')
  else btn(actions,'检查分析范围　→',()=>choose('proof'),'primary')
  if(chapters.length)btn(actions,'按功能读需求',()=>choose('manual'),'secondary')
  const first=reach.traces.find(x=>x.result==='仅非生产路径')||reach.traces.find(x=>x.result==='限定阻断')||reach.traces.find(x=>x.result!=='模型可达'&&x.result!=='复核')||reach.traces.find(x=>x.result==='模型可达')
@@ -369,13 +369,15 @@ function prior(){
 }
 function choose(which,opts={},scroll=true){
  if(dialog.open)dialog.close()
+ if(which==='manual'){reading.jump('rb-product');return}
+ if(which==='flows' && reading.flow(opts.flow)){return}
+ reading.technical()
  stage.replaceChildren()
  for(const [k,b] of Object.entries(controls)){
   if((extraTabs[which]||which)===k)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  }
  sectionLinks(stage,which)
  if(which==='home')overview()
- if(which==='manual')guideChapter(opts)
  if(which==='risks')priorityPage()
  if(which==='reach')reachPage()
  if(['expectations','reverse','units'].includes(which))docIntro(which)
@@ -403,7 +405,9 @@ function choose(which,opts={},scroll=true){
 function directOpen(){
  let part
  try{part=decodeURIComponent(location.hash.slice(1))}catch{return}
- if(!part||part==='top')return
+ if(!part||part==='top'||part.startsWith('rb-')&&$(part)&&$('rb-book').contains($(part))){
+   reading.jump(part||'rb-start');return
+ }
  if(get('flows',part)){openFlow(part);return}
  for(const t of ['facts','expectations','checks','traces','gaps','queue','signals','experiments','units']){
   if(get(t,part)){openRecord(t,part);return}
@@ -415,6 +419,6 @@ $('head-name').textContent=m.title
 $('head-scope').textContent=m.scope==='.'?'全项目 · 行为与交互':'只读 '+m.scope
 badge($('header-status'),p.work_state)
 for(const [k,l] of Object.entries(nav))controls[k]=btn($('tabs'),l,()=>choose(k))
-choose('home',{},false)
+const reading=setupBook()
 window.addEventListener('hashchange',directOpen)
 directOpen()

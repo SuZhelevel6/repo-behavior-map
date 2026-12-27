@@ -4,7 +4,7 @@ import re
 
 def restore(s,original):
     need(s['seq']==1 and not any(s[k] for k in KIND),'恢复必须使用刚初始化的空工作目录')
-    need(obj(original,'可移交报告').get('version') in (VERSION,'0.4.0'),'分析报告格式版本不匹配')
+    need(obj(original,'可移交报告').get('version') in (VERSION,'0.5.0','0.4.0'),'分析报告格式版本不匹配')
     old_edition=original['version']=='0.4.0'
     old=obj(original.get('meta'),'报告元信息')
     for k in ('scope','topic','variant','snapshot'):

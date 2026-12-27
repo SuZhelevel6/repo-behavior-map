@@ -3,11 +3,55 @@
 No project code, external commands or network access. Checks are structural.
 """
 import csv,hashlib,json,re,sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from collections import Counter
 from urllib.parse import unquote
 def expect(condition,message):
     if not condition:raise ValueError(message)
+def check_reader(d, manifest, inside, page, rules, flows):
+    reader=d['guide']['reader']
+    live={k for k in flows if 'flows/'+k not in d['stale']}
+    diagrams=reader['diagrams']
+    expect(len(diagrams)==len(live) and {g['id'] for g in diagrams}==live,'展示流程有遗漏或过期')
+    expect(set(manifest['diagrams'])==live,'独立图清单与当前流程不一致')
+    shown={k for topic in reader['features'] for group in topic['groups'] for q in group['points'] for k in q['ids']}
+    expect(shown=={k for k in rules if 'facts/'+k not in d['stale']},'功能条目与有效行为不一致')
+    if not d['documents']:
+        expect(not any(d[k] for k in ['expectations','checks','reverse','units','units_review','decisions','classifications']),
+               '非核对交付含原稿记录')
+        expect('audit.md' not in manifest['files'] and 'tables/03-requirements.csv' not in manifest['tables']
+               and not manifest['materials'],'非核对交付含核对资料')
+    else:
+        expect('audit.md' in manifest['files'] and 'tables/03-requirements.csv' in manifest['tables'],'缺少核对资料')
+    # Verify both responsive layouts and each independently usable vector.
+    drawings=re.findall(r'<svg [^>]*class="rb-graph (?:wide|compact)"[^>]*>.*?</svg>',page,re.S)
+    expect(len(drawings)==2*len(diagrams),'响应式图数量不正确')
+    for i,g in enumerate(diagrams):
+        raw=flows[g['id']]
+        states=[s['text'] for s in g['nodes']]
+        expect(states and states[0]==raw['start'],'起点不一致')
+        expect(len(g['edges'])==len(raw['edges']),'缺少交互分支')
+        for e,r in zip(g['edges'],raw['edges']):
+            expect(0<=e['source']<len(states) and 0<=e['target']<len(states),'无效状态序号')
+            expect((states[e['source']],e['via'],states[e['target']])==(r['from'],r['via'],r['to']),'错误的分支去向')
+            expect(e['label'] and (not r.get('label') or r['label'] in e['label']),'条件标签丢失')
+        for route in g['routes']:
+            at=0
+            for step in route['steps']:
+                expect(type(step) is int and 1<=step<=len(g['edges']),'场景序号错误')
+                edge=g['edges'][step-1]
+                expect(edge['source']==at,'场景不连续')
+                at=edge['target']
+        standalone=inside(manifest['diagrams'][g['id']]).read_text(encoding='utf-8')
+        for drawing in (drawings[2*i],drawings[2*i+1],standalone):
+            xml=ET.fromstring(drawing)
+            group=lambda c:[item for item in xml.iter() if item.get('class')==c]
+            expect([el.get('aria-label') for el in group('rb-node')]==states,'流程状态不一致')
+            expect([el.get('aria-label') for el in group('rb-tag')]==[e['label'] for e in g['edges']],'可见条件不一致')
+            expect([el.get('data-step') for el in group('rb-link')]==[str(n+1) for n in range(len(g['edges']))],'箭头不完整')
+
+
 def verify(base):
     base=Path(base).resolve()
     def inside(p):
@@ -53,6 +97,7 @@ def verify(base):
         for e in f['edges']:
             expect(e['from'] in reachable and e['via'] in rules,'图断开 '+i)
             if 'flows/'+i not in d['stale']:active.add(e['via'])
+    check_reader(d,manifest,inside,page,rules,flows)
     expect(len(active)==d['guide']['linked'],'关联行为计数不一致')
     expect(active.union(d['guide']['isolated'])=={i for i in rules if 'facts/'+i not in d['stale']},'独立行为丢失')
     for c in d['guide']['chapters']:
@@ -108,7 +153,7 @@ def verify(base):
                 expect(unquote(anchor) in selected,'失效链接 '+target)
             linked+=1
     return dict(files=len(manifest['files']),links=linked,facts=len(rules),flows=len(flows),
-                evidence=hits,statements=len(exp),models=len(traces),tables=len(manifest['tables']))
+                diagrams=len(manifest['diagrams']),evidence=hits,statements=len(exp),models=len(traces),tables=len(manifest['tables']))
 if __name__=='__main__':
     here=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).parent
     result=verify(here)

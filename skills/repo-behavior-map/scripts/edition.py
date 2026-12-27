@@ -101,16 +101,27 @@ def guide(s,d):
         rows=c.get('rows') or rule_rows(items)
         walk=c.get('walk') or (flow_map[priority]['title']+'。从“'+flow_map[priority]['start']+'”出发，比较正常与例外结果。' if priority else '当前仅有单项行为。检查通往该行为的真实入口。')
         related=unique(c.get('gaps',[])+[r['id'] for r in issues if set(ids).intersection(r['facts'])])
-        item=dict(id=c['id'],title=c['title'],intro=c.get('intro') or join_text(items[0]['when'],items[0]['action']),
+        item=dict(id=c['id'],title=c['title'],intro=c.get('intro','') if assigned else join_text(items[0]['when'],items[0]['action']),
                   focus=c.get('focus') or '　·　'.join(brief(f,54) for f in unique(x['feature'].split('/')[-1].strip() for x in items)[:6]),
-                  rows=rows,walk=walk,flows=paths,facts=ids,gaps=related,edited=assigned,
+                  rows=rows,custom_rows=bool(c.get("rows")),walk=walk,flows=paths,facts=ids,gaps=related,edited=assigned,
                   other_flows=[k for k in related_flows if k not in paths])
         chapters.append(item);placed.update(ids)
     for c in d['chapters']:
         if active(d,'chapters',c):make_chapter(c,True)
     groups=defaultdict(list)
+    # A verified task link can place extra rules without joining similarly named features.
+    by_task=defaultdict(set)
+    for n,c in enumerate(chapters):
+        for key in c['flows']:by_task[key].add(n)
     for k,r in current_facts.items():
-        if k not in placed:groups[topic(r)].append(k)
+        if k in placed:continue
+        owners={n for fid in d['index']['by_flow'].get(k,[]) if fid in flow_map for n in by_task[fid]}
+        if len(owners)==1:
+            n=next(iter(owners))
+            chapter=chapters[n]
+            chapters[n]=dict(chapter,facts=[*chapter['facts'],k])
+        else:
+            groups[topic(r)].append(k)
     for n,(key,items) in enumerate(groups.items(),1):
         make_chapter(dict(id='group:'+str(n),title=key,facts=items))
     cross=[];details=[];linked=set()
@@ -122,7 +133,8 @@ def guide(s,d):
     smart=sorted(details,key=lambda x:(x['id'] not in cross,-len(x['topics']),-x['branches'],-x['steps']))
     sample_flows=unique([q['id'] for q in smart])
     modules=d['engineering']
-    return dict(chapters=chapters,gaps=issues,cross=cross,paths=details,starters=sample_flows[:6],
+    from reading import compose
+    return dict(reader=compose(s,d,chapters,flow_map,sample_flows),chapters=chapters,gaps=issues,cross=cross,paths=details,starters=sample_flows[:6],
                 isolated=[k for k in current_facts if k not in linked],linked=len(linked),
                 signals=dict(Counter(r['group'] for r in hints(s))),
                 branches=sum(len(f['edges']) for f in flow_map.values()),

@@ -43,10 +43,15 @@ def tables(s,d):
         return make(key,header,([row.get(k,'')for k in keys.split()]for row in ls))
     yield make('01-behaviors','编号 功能 事件 条件 动作 反馈 证据状态 文档归属 归属说明 流程 判断 复查问题',(
         [k,r['feature'],r['event'],r['when'],r['action'],r['outcome'],r['status'],d['classifications'].get(k),s['reverse'].get(k,{}).get('reason'),ix['by_flow'].get(k),ix['by_fact'].get(k),r['open']]for r in d['facts']for k in [r['id']]))
-    yield make('02-journeys','流程 名称 当前状态 行为 条件 操作 去向 状态',(
-        [u['id'],u['title'],e['from'],e['via'],r['when'],r['action'],e['to'],'复核' if not current(s,'flows',u['id'])else r['status']] for u in d['flows']for e in u['edges'] for r in [s['facts'][e['via']]]))
-    yield make('03-requirements','预期 期望结果 原文 条件 汇总 判断 单项结论 行为 依据 验证',(
-        [q['id'],q['text'],q['units'],q.get('when',''),d['decisions'][q['id']],r['id'],r['result'],r['facts'],r['reason'],r['probe']]for r in d['checks']for q in [s['expectations'][r['expectation']]]))
+    yield make('02-journeys','流程 名称 当前状态 行为 条件 操作 去向 状态 图上标注',(
+        [u['id'],u['title'],e['from'],e['via'],r['when'],r['action'],e['to'],'复核' if not current(s,'flows',u['id'])else r['status'],e.get('label','')] for u in d['flows']for e in u['edges'] for r in [s['facts'][e['via']]]))
+    yield make('03-product','章节 页面 功能 序号 类型 规则 依据 待核实',(
+        [chapter['title'],group['page'],group['title'],n,point['kind'],point['rule'],point['ids'],point['uncertain']]
+        for chapter in guide['reader']['features'] for group in chapter['groups']
+        for n,point in enumerate(group['points'],1)))
+    if d['documents']:
+        yield make('03-requirements','预期 期望结果 原文 条件 汇总 判断 单项结论 行为 依据 验证',(
+            [q['id'],q['text'],q['units'],q.get('when',''),d['decisions'][q['id']],r['id'],r['result'],r['facts'],r['reason'],r['probe']]for r in d['checks']for q in [s['expectations'][r['expectation']]]))
     yield make('04-review','编号 来源 建议优先级 分类 主题 已知情况 需要判断 建议验证 行为 流程 条件追踪 负责人 结果',(
        [r['id'],r['origin'],r['priority'],r['category'],r['title'],r['note'],r['question'],r['test'],r['facts'],r['flows'],r['traces'],'','']for r in guide['gaps']))
     yield csv_rows('05-dependencies','引用方 目标 配置 类型 来源 行 插件来源',engine['edges'],'owner dest kind group path line provider')
@@ -97,6 +102,12 @@ def write_bundle(s,folder,with_docs):
         with f.open('xb') as file:file.write(body)
         head['files'][name]=digest(body)
     for name,body in objects.items():put(name,body)
+    from vector import diagram_svg
+    head['diagrams']={}
+    for i,graph in enumerate(data['guide']['reader']['diagrams'],1):
+        name=f'diagrams/{i:03d}.svg'
+        head['diagrams'][graph['id']]=name
+        put(name,diagram_svg(graph,'flow',standalone=True))
     for name,body,count in tables(s,data):
         put(name,body);head['tables'][name]=count
     for label,x in [('guide',data['guide']),('engineering',data['engineering']),('reachability',data['reachability']),('experiments',data['experiments'])]:
@@ -111,26 +122,28 @@ def write_bundle(s,folder,with_docs):
             need(digest(b)==meta['sha256'],'需求原文发生变化')
             filename='inputs/'+str(n).zfill(2)+'-'+alias+p.suffix
             put(filename,b);head['materials'][alias]=filename
-    put('阅读说明.md','''# 先从用户问题读起
-
-[打开离线导览](report.html) 可以按需求、UX 路径、条件追踪、复核、证据与模块浏览。浏览器里填写的审核意见只在本次页面内暂存，离开前请导出并交给 Codex。原文内容、相对路径、锚点和批注也会写入交付物，外发前请检查。
-
-- [产品需求](product.md) 按功能讲解，[全量行为](requirements.md) 保留具体条件、反馈和来源。  
-- [UX 逻辑](ux.md) 支持 Mermaid 和转换表。[流程可达性](reachability.md) 分开描述生产者线索、条件回放与证据断点。  
-- [复核清单](review.md) 汇总需验证的结果。若输入了说明或 PRD，再看 [双向核对](audit.md)。  
-- [范围与工程依赖](coverage.md) 区分静态依赖、测试入口和 [模块间共用行为证据](modules.md)。  
-- [结构化记录](review.json) 供 AI 按编号续查。data 目录提供同一记录的几个切片。tables 目录的 CSV 文件支持排序及填入复核结果。无适用数据的表只保留列名。  
-
-## 复查和交接
-
-在解压目录执行 python3 -B verify.py 可离线核对校验值与关联，不会运行目标代码。校验不代替业务验收，也不构成对报告来源的认证。
-
-优先在原工作目录续查。换目录请使用同版本源码、相同的 scope、topic、variant 和同代号的原始需求文件，先 init 再 restore。若存在过期记录，先在旧工作区复核。validation.json 的 materials 字段记录本包随附的输入副本。未附带原文件时请提供原件，逐行展示的摘录无法保证还原原始字节。静态条件模型只能证明登记的这些边在给定约束下的结果。
-''')
+    reading = ['# 交互全图与功能需求', '',
+               '[打开离线报告](report.html) 可切换任务和高亮分支。点连线上的条件可查依据。功能表按页面、功能和操作结果组织。',
+               '', '- [按功能阅读](product.md)　[查看流程](ux.md)　[全部行为](requirements.md)',
+               '- [复核事项](review.md)　[条件与可达性](reachability.md)　[模块](modules.md)　[范围](coverage.md)']
+    if s['docs']:
+        reading.append('- [原稿核对](audit.md) 包含原文陈述与反向检查。')
+    if head['diagrams']:
+        from publish import safe
+        reading.extend(['','## 可独立打开的矢量图',''])
+        reading.extend('- ['+safe(g['title'])+']('+head['diagrams'][g['id']]+')' for g in data['guide']['reader']['diagrams'])
+    reading.extend(['', '## 复查与交接', '',
+                    '核查表和结构化底稿见 tables、data 与 [review.json](review.json)。审核意见仅在当前页面暂存，离开前请导出。',
+                    '在解压目录执行 python3 -B verify.py 核实文件和引用。核验不代表业务通过验收。',
+                    '优先在原工作目录续查。换目录时以相同的版本、范围、主题、变体初始化，再用 restore 恢复。'])
+    if s['docs']:
+        reading.append('恢复核对时需显式传 --compare 和相同代号、相同版本的原稿。validation.json 的 materials 列出随包的副本。')
+    reading.append('路径、锚点和批注可能包含内部信息，分享前请审核。')
+    put('阅读说明.md','\n'.join(reading)+'\n')
     (folder/'validation.json').write_text(encode(head,True)+'\n',encoding='utf-8')
     return verify(folder)
 
-def deliver(s,out,destination,with_docs=False):
+def deliver(s,out,destination,with_docs=False,pdf="auto"):
     _,dest=check_root_and_output(s['local']['root'],destination)
     need(out!=dest and out not in dest.parents and dest not in out.parents,'交付目录与续查工作目录须分开')
     dest.parent.mkdir(parents=True,exist_ok=True)
@@ -150,6 +163,9 @@ def deliver(s,out,destination,with_docs=False):
         with zipfile.ZipFile(zipname)as z:
             need(z.testzip() is None,'归档验证失败')
             need(len(z.namelist())==len(payloads),'归档清单不完整')
+        from printing import convert
+        prints=convert(folder,Path(s['local']['root']),pdf)
+        validate_snapshot(s,out)
         need(not dest.is_symlink(),'交付目录不能是符号链接')
         os.rename(folder,dest)
-    return dict(published=True,output=str(dest),file='report.html',archive='review-bundle.zip',verified=verified)
+    return dict(published=True,output=str(dest),file='report.html',archive='review-bundle.zip',verified=verified,**prints)

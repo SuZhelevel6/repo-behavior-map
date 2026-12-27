@@ -71,11 +71,11 @@ class Iteration(unittest.TestCase):
             obj['gaps']={}
             con.execute('UPDATE state SET content=?',(json.dumps(obj),))
         cli('render',self.out)
-        self.assertEqual(self.snapshot()['version'],'0.5.0')
+        self.assertEqual(self.snapshot()['version'],'0.6.0')
         self.assertTrue(self.snapshot()['engineering']['entries'])
         cli('note',self.out,'B','本地确认')
         with sqlite3.connect(db)as con:
-            self.assertEqual(json.loads(con.execute('SELECT content FROM state').fetchone()[0])['version'],'0.5.0')
+            self.assertEqual(json.loads(con.execute('SELECT content FROM state').fetchone()[0])['version'],'0.6.0')
     def test_empty_test_does_not_become_production(self):
         self.basic()
         r=trace(edge(role='test',note='非生产'))

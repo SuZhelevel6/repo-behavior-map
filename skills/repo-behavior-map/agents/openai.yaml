@@ -1,4 +1,4 @@
 interface:
   display_name: "项目行为分析"
-  short_description: "按项目或模块还原业务与交互，追踪不可达分支、核对需求并生成离线审阅包。"
-  default_prompt: "使用 $repo-behavior-map 分析当前项目，交付需求说明、跨功能 UX 流程、可达性检查、优先复核清单和可续查的交互报告。有原文时双向核对。"
+  short_description: "按功能还原编号需求，生成可追溯的完整交互分支图和离线报告。"
+  default_prompt: "使用 $repo-behavior-map 分析当前项目，按页面和功能列出编号规则，画出从入口到结果的完整交互分支图，直接交付离线报告。"

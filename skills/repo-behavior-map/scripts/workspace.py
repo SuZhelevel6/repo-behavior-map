@@ -90,6 +90,9 @@ def locked(out,creating=False):
                                         e['hash']=updated
                     else:
                         s['discovery']={'risks':[],'edges':[],'tests':[],'entries':[],'previews':{},'readme':[],'docs':[],'problems':[],'unresolved':[],'declared_modules':[]}
+                if s.get('version')=='0.5.0':
+                    # New presentation fields are optional. Persist only on the next real edit.
+                    s['version']=VERSION
                 need(s.get('version')==VERSION,'工作区版本不同，请使用匹配版本或导入旧行为')
                 check_root_and_output(s['local']['root'],out)
             yield out,conn,s

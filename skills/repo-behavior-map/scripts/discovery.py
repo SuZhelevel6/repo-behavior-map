@@ -49,6 +49,7 @@ class Catalog:
         except (SyntaxError,ValueError,RecursionError,MemoryError):
             self.notes.append(dict(path=p,reason='当前 Python 解析器未解析该文件，保留词法线索。'))
             return
+        start=len(self.entries)
         for node in ast.walk(tree):
             if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):
                 dec=[]
@@ -65,6 +66,36 @@ class Catalog:
                 names=[a.name for a in node.names] if isinstance(node,ast.Import) else [node.module or '']
                 for key in names:
                     if key and not getattr(node,'level',0):self.uses.append((f,node.lineno,'import',key.split('.')[0]))
+        # A small library often exposes ordinary callables without framework decorators.
+        if len(self.entries)==start and plane(p)=='main':
+            public = [n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))]
+            for cls in (n for n in tree.body if isinstance(n,ast.ClassDef) and not n.name.startswith('_')):
+                public.extend(n for n in cls.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)))
+            for fn in public:
+                if not fn.name.startswith(('_','test_')):
+                    self.entry(f,fn.lineno,fn.name,'公开函数候选')
+    def exported_members(self,f,lines):
+        """Fallback selectors are investigation leads only, never reachability evidence."""
+        if f['language'] not in ('JavaScript','TypeScript','Vue','Svelte') or plane(f['path'])!='main':
+            return
+        depth = 0
+        in_class = None
+        for n, source, kind in lines:
+            line = source.strip()
+            if kind != 'main':
+                continue
+            m = re.match(r'export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let)\s+([\w$]+)',line)
+            if m and ('function' in line or '=>' in line):
+                self.entry(f,n,m[1],'导出函数候选')
+            if re.match(r'export\s+(?:default\s+)?(?:abstract\s+)?class\b',line) and '{' in line:
+                in_class=depth+1
+            elif in_class is not None and depth==in_class:
+                method=re.match(r'(?:(?:public|async|override|static)\s+)*([a-zA-Z_$][\w$]*)(?:<[^>]+>)?\s*\(',line)
+                if method and method[1]!='constructor':
+                    self.entry(f,n,method[1],'公开方法候选')
+            depth+=line.count('{')-line.count('}')
+            if in_class is not None and depth<in_class:
+                in_class=None
     def typed(self,f,lines):
         lang=f['language'];p=f['path'];ann=None;skip=False;skip_class=False
         for n,lane,kind in lines:
@@ -173,7 +204,9 @@ class Catalog:
         if f['language'] not in CODE:return
         if f['language']=='Python':self.py(f,source)
         lines=list(significant(p,source))
+        before=len(self.entries)
         self.typed(f,lines)
+        if len(self.entries)==before:self.exported_members(f,lines)
         self.states.feed(f,lines)
     def finish(self,inv):
         names={q['id'] for q in inv['modules']};edges=[];unresolved=[]

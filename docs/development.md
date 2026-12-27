@@ -20,7 +20,13 @@ python3 -B skills/repo-behavior-map/scripts/rbm.py --version
 | 盘点、读取与脱敏 | `scan_core.py`、`sources.py`、`discovery.py`。尤其要验证严格目录之外的文件不会被读取。 |
 | 追踪接收端与生成端 | `reach_scan.py` 提供静态候选，`paths.py` 回放模型。实际语义见 [可达性约定](../skills/repo-behavior-map/references/reachability.md)。 |
 | 修改记录或迁移 | `model.py`、`records.py`、`workspace.py`、`handoff.py`。更新 [记录契约](../skills/repo-behavior-map/references/contract.md)，保留旧版真实数据的迁移测试。 |
-| 离线阅读与打包 | `edition.py`、`documents.py`、`publish.py`、`delivery.py`、`verify.py`、`assets/`。交付物由同一份已校验记录生成。 |
+| 离线阅读与打包 | `reading.py` 产生统一的功能点和有向图。`layout.py`、`vector.py` 排版，`book.py` 与 `assets/book.*` 输出离线交互页，`markdown_reader.py` 生成 Markdown。`delivery.py` 打包，`verify.py` 校验，`printing.py` 处理可选的打印件。 |
+
+## 改动核对模式或呈现方式
+
+- 核对只按单次命令的 `--compare` 参数启用。`comparison.py` 从同一私有底稿派生不含原稿、判断与核对批注的普通视图。补测旧版恢复、同一底稿的两次不同导出，以及未附原文时普通版的还原。
+- 两种屏宽与独立 SVG 必须引用同一组节点和边。场景序号从 1 开始。用可区分的入口、等号边界、直达、取消、回退、汇合和重试验证，不按节点总数推断业务完整。不要在渲染层按目标项目名或固定词汇分支。
+- 导出运行不修改目标仓库。默认只使用已知位置的可选本地打印引擎，传入静态文档和隔离配置目录。可重复校验的 ZIP 不含依赖机器字体、时间和打印环境的 PDF 或 PNG。
 
 ## 测试
 
@@ -50,8 +56,8 @@ make test
 git add -- skills/repo-behavior-map tests docs tools README.md Makefile
 git diff --cached --check
 git diff --cached --stat
-git commit -m "发布项目行为分析 Skill v0.5.1"
-git tag -a v0.5.1 -m "项目行为分析 Skill v0.5.1"
+git commit -m "发布项目行为分析 Skill v0.6.0"
+git tag -a v0.6.0 -m "项目行为分析 Skill v0.6.0"
 make release
 ```
 

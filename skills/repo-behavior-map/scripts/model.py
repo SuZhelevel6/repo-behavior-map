@@ -5,7 +5,7 @@ from pathlib import Path
 from sources import need, digest, SIGNATURE, read_source, snapshot
 
 import records
-VERSION='0.5.0'
+VERSION='0.6.0'
 KIND=('facts','expectations','checks','reverse','units_review','files_review','flows','gaps')+records.EXTRA
 MAIN=('facts','expectations','checks','flows','gaps')+records.EXTRA
 FACT_STATES=('源码确认','运行确认','待核实')
@@ -21,7 +21,7 @@ KEYS={
  'reverse':'id label reason',
  'units_review':'id label reason',
  'files_review':'id label reason',
- 'flows':'id title start edges description',
+ 'flows':'id title start edges description primary routes',
  **records.KEYS,
 }
 
@@ -138,7 +138,11 @@ def clean_row(s,section,raw,cache):
         need(edges,where+' 的 edges 不能为空')
         present=set(); adj=defaultdict(set)
         for edge in edges:
-            obj(edge,where+'.edge','from via to')
+            obj(edge,where+'.edge','from via to label tone')
+            if 'label' in edge:
+                edge['label']=text(edge['label'],where+'.edge.label',80)
+            if 'tone' in edge:
+                among(edge['tone'],('main','alt','wait','stop','success'),where+'.edge.tone')
             for k in ('from','to'):edge[k]=text(edge.get(k),where+'.'+k,110)
             ident(edge.get('via'),where+'.via')
             triple=(edge['from'],edge['via'],edge['to'])
@@ -150,6 +154,22 @@ def clean_row(s,section,raw,cache):
             if node in reached:continue
             reached.add(node);todo.extend(adj.get(node,()))
         need(set(adj).issubset(reached),where+' 有无法从起点到达的路径 '+str(sorted(set(adj)-reached)))
+        if 'primary' in row:need(type(row['primary']) is bool,where+' 的 primary 必须为布尔值')
+        titles=set()
+        for route in arr(row.get('routes',[]),where+'.routes'):
+            obj(route,where+'.routes','title steps')
+            name=text(route.get('title'),where+'.route.title',80)
+            need(name not in titles,where+' 路线标题重复 '+name)
+            route['title']=name
+            titles.add(name)
+            steps=arr(route.get('steps'),where+'.route.steps')
+            need(steps,where+' 路线步骤不能为空')
+            at=row['start']
+            for pos in steps:
+                need(type(pos) is int and 1<=pos<=len(edges),where+' 路线使用从 1 开始的边序号')
+                step=edges[pos-1]
+                need(step['from']==at,where+' 路线不连续 '+name+'，检查第 '+str(pos)+' 条边')
+                at=step['to']
     if section in records.KEYS:records.normalize(section,row,where)
     return row
 
@@ -330,7 +350,7 @@ def changed_rows(s, incoming, removed):
     propagate(s,g,changed)
     records.invalidate(s,changed)
 
-def apply_patch(s,packet):
+def apply_patch(s,packet,*,note_snapshot=None):
     obj(packet,'批次',' '.join(KIND)+' notes retire base memo snapshot')
     if 'snapshot' in packet:need(packet['snapshot']==s['meta']['snapshot'],'提交来源与本次工作区不一致，请对照当前记录重新确认')
     if 'base' in packet:need(packet['base']==s['seq'] and type(packet['base'])==int,'工作区已变化，请重读最新结果再合并')
@@ -371,16 +391,17 @@ def apply_patch(s,packet):
             s[k][i]=row
             s['stale'].pop(key,None)
     validate_relations(s)
+    note_snapshot=note_snapshot or s['meta']['snapshot']
     for note in arr(packet.get('notes',[]),'notes'):
         obj(note,'notes','target text author')
         target=text(note.get('target'),'notes.target')
         need(target=='project' or any(target in s[k] for k in MAIN),'批注应引用现有编号或 project')
         content=text(note.get('text'),'notes.text')
         author=text(note.get('author','审核记录'),'notes.author',80)
-        if any(n['target']==target and n['text']==content and n['author']==author and n['snapshot']==s['meta']['snapshot'] for n in s['notes']):
+        if any(n['target']==target and n['text']==content and n['author']==author and n['snapshot']==note_snapshot for n in s['notes']):
             record_count+=1
             continue
-        s['notes'].append({'target':target,'text':content,'author':author,'snapshot':s['meta']['snapshot'],'seq':s['seq']+1})
+        s['notes'].append({'target':target,'text':content,'author':author,'snapshot':note_snapshot,'seq':s['seq']+1})
         events.append('批注 '+target)
     need(record_count or events,'空批次未写入')
     return memo,events

@@ -13,7 +13,7 @@ KEYS={
  'reviews':'id verdict reason probe facts trace'
 }
 REQUIRED={
- 'chapters':'title intro focus walk',
+ 'chapters':'title',
  'gaps':'text',
  'crosswalk':'sample previous event',
  'experiments':'title environment steps observed limits',
@@ -24,9 +24,13 @@ def normalize(category,r,where):
     from model import text,ids,arr,obj,among,ident
     if category=='traces':return clean_trace(r,where)
     if category=='chapters':
+        for key in ('intro','focus','walk'):
+            if key in r:r[key]=text(r[key],where+'.'+key)
         rows=arr(r.get('rows',[]),where+'.rows')
         for item in rows:
-            obj(item,where+'.rows','title rule ids')
+            obj(item,where+'.rows','page title kind rule ids')
+            for key in ('page','kind'):
+                if key in item:item[key]=text(item[key],where+'.rows.'+key,100)
             for k in ('title','rule'):item[k]=text(item.get(k),where+'.rows.'+k)
             ids(item,'ids',where)
             need(item.get('ids'),where+' 每条规则需关联行为')

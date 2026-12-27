@@ -115,7 +115,7 @@ if (phase === 'ready') { return present() }
         self.assertTrue(all('test' not in str(i).lower() for q in self.q('reach')for i in q['nonproduction']))
         self.publish(0,'--partial')
         for f in self.dest.rglob('*'):
-            if f.is_file()and f.suffix!='.zip':self.assertNotIn('do-not-touch',f.read_text())
+            if f.is_file() and f.suffix!='.zip':self.assertNotIn(b'do-not-touch',f.read_bytes())
     def test_opaque_metadata(self):
         self.file('ignore.py','def invalid(:\n')
         self.init()
@@ -300,9 +300,9 @@ if (phase === 'ready') { return present() }
         cli('excerpt',self.out,'Guide.md','--lines','2,4','--to',file)
         cli('excerpt',self.out,'Guide.md','--lines','1,3','--to',file,code=2)
         self.assertEqual(file.read_text(),'\nreal\n\nend\n')
-        cli('refresh',self.out,'--doc','G='+str(file))
+        cli('refresh',self.out,'--compare','--doc','G='+str(file))
         self.assertEqual([u['id']for u in self.st()['units']],['G:2','G:4'])
-        self.publish(0,'--partial','--with-docs')
+        self.publish(0,'--partial','--compare','--with-docs')
         self.assertEqual((self.dest/'inputs/01-G.md').read_text(),file.read_text())
     def test_tampered_derived_path(self):
         self.basic(traces=[trace(edge())])

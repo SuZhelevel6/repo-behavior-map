@@ -11,52 +11,18 @@ def source_row(s,q):
     from publish import source
     return source(s['meta'],dict(path=q['path'],start=q['line'],end=q['line']))
 def many(seq):return '、'.join(viewer(i) for i in seq)
-def product(s,d):
-    from publish import heading,safe,link,source
-    guide=d['guide'];chs=guide['chapters']
-    rows=heading(d,'产品需求文档')
-    rows+=['[交互导览](report.html)　[全部行为与依据](requirements.md)　[UX 路径](ux.md)　[复核清单](review.md)　[流程可达性](reachability.md)','',
-           f"共 {len(chs)} 章、{guide['primary_rules']} 组规则，{len(d['facts'])} 条行为中 {guide['linked']} 条在当前流程内。以下描述已登记的实现。原始产品意图需要单独举证。",'']
-    if not chs:rows+=['暂时没有可用的新行为。先检查文件入口、过期记录和证据。','']
-    if d['stale']:rows+=['> 有过期记录。正式复核前，以下按当前有效行为重排。请同时查看[待办](INDEX.md)。','']
-    for i,c in enumerate(chs,1):
-        rows+=['- ['+str(i)+'　'+safe(c['title'])+'](#c-'+str(i)+')　'+str(len(c['facts']))+' 条行为']
-    for i,c in enumerate(chs,1):
-        rows+=['','<a id="c-'+str(i)+'"></a>','## '+str(i)+'　'+safe(c['title']),'',safe(c['intro']),'']
-        if c['focus']:rows+=[safe(c['focus']),'']
-        rows+=['| 操作与场景 | 行为、条件和例外 | 编号 | 代码起点 |','| --- | --- | --- | --- |']
-        covered=set()
-        for rule in c['rows']:
-            covered.update(rule['ids'])
-            ids=rule['ids']
-            e=next((e for k in ids for e in s['facts'][k]['evidence']),None)
-            pending=any(s['facts'][i]['status']=='待核实' for i in ids)
-            rows+=['| '+' | '.join([safe(rule['title']),('〔含待验〕'if pending else '')+safe(rule['rule']),many(ids),source(s['meta'],e) if e else '待核实'])+' |']
-        rest=[k for k in c['facts'] if k not in covered]
-        if rest:
-            rows+=['','### 补充行为','']
-            for key in rest:
-                f=s['facts'][key]
-                rows+=['- '+link('facts',key)+'　〔'+f['status']+'〕'+safe(f['event']+' · '+f['when']+' → '+f['outcome'])]
-        rows+=['','**走查建议**　'+safe(c['walk'])]
-        if c['flows']:rows+=['','[关联流程](ux.md)　'+many(c['flows'])]
-        if c['gaps']:rows+=['','[需复核](review.md)　'+many(c['gaps'])]
-    if guide['isolated']:rows+=['','## 尚未连到多步路径的行为','',many(guide['isolated'])]
-    return rows
-
 def issues(s,d):
     from publish import heading,safe,link,source
     rows=heading(d,'遗漏与复核清单')
     active_g=d['guide']['gaps']
     registered=sum(g['origin']=='登记' for g in active_g)
     rows+=[f"已登记 {registered} 项，另有 {len(active_g)-registered} 条自动汇集的关联提示。",'']
-    rows+=['[交互检查](report.html#risks)　[原文对照](audit.md)　[可达性](reachability.md)　[全部依据](requirements.md)','',
+    rows+=['[交互检查](report.html#risks)'+('　[原文对照](audit.md)' if d['documents'] else '')+'　[可达性](reachability.md)　[全部依据](requirements.md)','',
            '按用户或维护者需要核对的场景列出。自动整理的候选、人工或模型已检查的结论和实际执行的对照分开标注。优先顺序供审阅参考。','']
     if d['documents']:
         for label,key in [('原文陈述','expectations'),('实现反查','reverse')]:
             rows+=['- '+label+'　'+'、'.join(k+' '+str(n)for k,n in d['progress'][key]['counts'].items())]
         rows+=['','未写只针对导入的原文，不能据此判定缺陷。不同判断可以引用同一行为。','']
-    else:rows+=['没有导入验收原文，不评定需求符合性。','']
     if not active_g:rows+=['目前未登记额外问题，请结合未识别文件、运行条件和查找范围判断。']
     for no,g in enumerate(active_g,1):
         rows+=['','## '+str(no)+'　'+safe(g['title']),'','**'+safe(g['priority']+' · '+g['category'])+'**　'+viewer(g['id'])+'　'+safe(g['origin']),'',safe(g['note']),'',
