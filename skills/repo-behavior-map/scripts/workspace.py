@@ -65,6 +65,31 @@ def locked(out,creating=False):
                 row=conn.execute('SELECT content FROM state WHERE single=1').fetchone()
                 need(row,'没有成功的初始快照')
                 s=read_json(row[0])
+                if s.get('version')=='0.4.0':
+                    from sources import scan_sources
+                    from records import EXTRA
+                    root=no_link_dirs(s['local']['root'])
+                    check_root_and_output(root,out)
+                    inv,signals,disc=scan_sources(root,s['meta']['scope'],s['inventory']['batch_size'])
+                    for key in EXTRA:s[key]={}
+                    s['version']=VERSION
+                    if {r['path']:r['sha256']for r in inv['files']}=={k:v['sha256']for k,v in s['files'].items()}:
+                        s['discovery']=disc;s['signals']=signals
+                        from sources import read_source,legacy_digest,digest
+                        cache={}
+                        for kind in ('facts','checks'):
+                            for i,r in s[kind].items():
+                                if kind+'/'+i in s['stale']:continue
+                                for e in r['evidence']:
+                                    key=e['path']
+                                    if key not in cache:cache[key]=read_source(s,key)
+                                    current='\n'.join(cache[key][e['start']-1:e['end']])
+                                    updated=digest(current.encode())
+                                    if updated!=e['hash']:
+                                        need(e['hash']==legacy_digest(s,e) and e.get('needle','') in current,'旧版证据需重新确认')
+                                        e['hash']=updated
+                    else:
+                        s['discovery']={'risks':[],'edges':[],'tests':[],'entries':[],'previews':{},'readme':[],'docs':[],'problems':[],'unresolved':[],'declared_modules':[]}
                 need(s.get('version')==VERSION,'工作区版本不同，请使用匹配版本或导入旧行为')
                 check_root_and_output(s['local']['root'],out)
             yield out,conn,s

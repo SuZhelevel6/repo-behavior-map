@@ -43,7 +43,13 @@ def significant_lines(source,lang):
                 line=re.sub(r'"(?:[^"\\]|\\.)*"|//.*',' ',line)
             if line.strip():yield num,line
             break
-SIGNATURE = re.compile(r"(?i)\b(?:password|passwd|storePassword|keyPassword|client[_-]?secret|api[_-]?key|access[_-]?token|private[_-]?key|keyAlias|storeFile|auth(?:orization)?)\s*[:=]\s*\S|-----BEGIN .{0,30}PRIVATE KEY-----|(?:sk-(?:proj-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[a-zA-Z0-9]{24,})")
+SIGNATURE = re.compile(
+    r"""(?ix)\b(?:password|passwd|storePassword|keyPassword|client[_-]?secret|secret[_-]?key|api[_-]?key|"""
+    r"""access[_-]?token|private[_-]?key|keyAlias|storeFile|auth(?:orization)?)["']?\s*[:=](?!=)\s*"""
+    r"""(?!\s*(?:request\.(?:form|args)\s*\[\s*['"][\w-]+['"]\s*\]\s*$|request\.(?:form|args)\.get\(\s*['"][\w-]+['"]\s*\)\s*$))\S"""
+    r"""|-----BEGIN\s.{0,30}PRIVATE\sKEY-----|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[a-zA-Z0-9]{24,}"""
+    r"""|(?:pbkdf2:[a-z0-9:_-]+|scrypt:[0-9:]+)\$[^\s,]{8,}|\$2[aby]\$\d{2}\$[./a-z0-9]{35,}|\$argon2(?:id|d|i)\$"""
+    r"""|[?&](?:token|access_token|key|signature)=[^&\s]{12,}""")
 SAFE_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{0,45}$")
 NONCODE = {'Markdown','Text','reStructuredText','CSS','TOML','YAML','JSON','Protobuf','CMake','Make','INI','MSBuild','Go module','Gradle Kotlin DSL'}
 
@@ -105,9 +111,14 @@ def bytes_from(root, rel):
 
 def scan_sources(root,scope,maximum=30,collect=True):
     signals=[]
+    if collect:
+        from discovery import Catalog
+        catalog=Catalog(scope)
     def hints(f,text):
+        clean='\n'.join('' if SIGNATURE.search(l) else l for l in split_lines(text))
+        catalog.feed(f,clean)
         if f['language'] in NONCODE:return
-        for num,line in significant_lines(text,f['language']):
+        for num,line in significant_lines(clean,f['language']):
             for typ,exp in HINTS:
                 m=exp.search(line)
                 if m:
@@ -116,7 +127,7 @@ def scan_sources(root,scope,maximum=30,collect=True):
     with directory(root,valid_relative(scope)) as fd:
         inventory=scan(fd,Path(scope),maximum,hints if collect else None)
     inventory['summary']['hints']=dict(Counter(x[2] for x in signals))
-    return inventory,signals
+    return inventory,signals,catalog.finish(inventory) if collect else {}
 
 def read_source(state,rel,verify=True):
     path=valid_relative(rel)
@@ -127,6 +138,16 @@ def read_source(state,rel,verify=True):
     content=bytes_from(root,path)
     if verify:need(digest(content)==info['sha256'],f"源码已变化，请运行 refresh 后重查 {rel}")
     return ['[已隐藏疑似敏感值]' if SIGNATURE.search(l) else l for l in split_lines(content.decode('utf-8-sig'))]
+
+def legacy_digest(state,e):
+    """Verify a v0.4 slice in memory only. New reports always use the stricter masking."""
+    p=valid_relative(e['path'])
+    need(Path(state['meta']['scope']) in p.parents and str(p) in state['files'],'原引用超出范围')
+    old=re.compile(r"(?i)\b(?:password|passwd|storePassword|keyPassword|client[_-]?secret|api[_-]?key|access[_-]?token|private[_-]?key|keyAlias|storeFile|auth(?:orization)?)\s*[:=]\s*\S|-----BEGIN .{0,30}PRIVATE KEY-----|(?:sk-(?:proj-)?[A-Za-z0-9_-]{24,}|gh[pousr]_[a-zA-Z0-9]{24,})")
+    data=bytes_from(no_link_dirs(state['local']['root']),p)
+    need(digest(data)==state['files'][str(p)]['sha256'],'旧版证据来源已变化')
+    lines=split_lines(data.decode('utf-8-sig'))[e['start']-1:e['end']]
+    return digest('\n'.join('[已隐藏疑似敏感值]' if old.search(l) else l for l in lines).encode())
 
 def parse_doc_args(entries, prior=None):
     sources=dict(prior or {})
@@ -170,6 +191,6 @@ def snapshot(meta, files, docs):
     return digest(repr(vals).encode('utf8'))
 
 def inventory_snapshot(root,out,scope,docs,batch,collect=True):
-    inv,signals=scan_sources(root,scope,batch,collect)
+    inv,signals,discovery=scan_sources(root,scope,batch,collect)
     spec,units=scan_docs(docs,root,scope,out)
-    return dict(files={i['path']:i for i in inv.pop('files')},inventory=inv,signals=signals,docs=spec,units=units)
+    return dict(files={i['path']:i for i in inv.pop('files')},inventory=inv,signals=signals,docs=spec,units=units,discovery=discovery)

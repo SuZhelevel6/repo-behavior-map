@@ -27,11 +27,13 @@ def parse():
         t=sub.add_parser(action,help=brief);t.add_argument('out',help='已有工作目录');return t
     status=task('status','查看底稿进度、待办与版本')
     queue=task('next','分页查看未完成任务、索引线索或已失效结论')
-    queue.add_argument('kind',nargs='?',default='files',choices=['files','hints','units','expectations','reverse','stale','gaps','flows','modules'])
+    queue.add_argument('kind',nargs='?',default='files',choices=['files','hints','units','expectations','reverse','stale','gaps','flows','modules','reach','entries','tests','edges','bridges','unlinked','docs','traces','chapters','coverage'])
     queue.add_argument('--all',action='store_true',help='含已处置项')
     queue.add_argument('--path',default='',help='路径或名称包含的文本')
     queue.add_argument('--batch',default='',help='只列这批文件或信号')
     q=task('query','按编号、文本或功能查询。输入精确编号时返回相邻证据。')
+    impact=task('impact','改写前列出会要求重新复核的关联记录，不修改状态。')
+    impact.add_argument('keys',nargs='+',help='事实、预期、判断、模型或流程编号')
     q.add_argument('key');q.add_argument('--kind',choices=KIND+('units',))
     q.add_argument('--only',action='store_true',help='不返回关联对象')
     r=task('read','只读范围内清单中的源码，附带行号，拒绝快照漂移')
@@ -40,6 +42,7 @@ def parse():
     imp.add_argument('file');imp.add_argument('--old-inventory')
     restore=task('restore','在相同输入的新工作区恢复 review.json，核对证据片段摘要')
     restore.add_argument('file')
+    restore.add_argument('--supplements',help='可选，迁移同版旧交付包中的 data 子目录，校验章节、缺口和历史编号')
     apply=task('apply','原子提交一个或多个集合的 JSON 增量。用 - 读标准输入。')
     apply.add_argument('file')
     for t in (apply,imp,restore):
@@ -58,10 +61,26 @@ def parse():
     check=task('check','检查实时快照、引用和关联。严格模式要求已知清单处理完。')
     check.add_argument('--strict',action='store_true')
     render=task('render','从本地记录重新导出网页、Markdown 和 JSON')
+    deliver=task('deliver','生成离线网页、产品需求、UX、复核与可达性文档、CSV、JSON 及完整 ZIP。')
+    deliver.add_argument('--to',required=True,help='独立的空目录，不能在源码树内')
+    deliver.add_argument('--partial',action='store_true',help='仅在仍有待查项时显式交付阶段结果')
+    deliver.add_argument('--with-docs',action='store_true',help='同时打包明确可交付的原始文本材料。默认只附已导入的逐行记录。')
+    snippet=task('excerpt','从已登记的说明中提取指定行，保留原始行号。')
+    snippet.add_argument('path');snippet.add_argument('--lines',required=True)
+    snippet.add_argument('--to',required=True)
+    tracer=task('trace','按 ID 回放条件模型或试算尚未保存的模型')
+    tracer.add_argument('id',nargs='?',help='已登记追踪 ID。省略时列全部。')
+    tracer.add_argument('--file',help='只读试算一个未保存的 traces 行，支持 -')
+    probe=task('probe','标准 SQLite 条件对照，不运行仓库代码')
+    from controls import arguments
+    arguments(probe)
+    probe.add_argument('--record',help='新建实验记录的编号。省略时只预览。')
+    probe.add_argument('--facts',nargs='+',help='对应行为编号')
+    probe.add_argument('--title')
     for a in (queue,q,hist):
         a.add_argument('--limit',type=int,default=25)
         a.add_argument('--offset',type=int,default=0)
-    for a in (init,status,check,upd,apply,imp,restore,review,render,notes):
+    for a in (init,status,check,upd,apply,imp,restore,review,render,notes,deliver,probe):
         a.add_argument('--json',action='store_true')
     return p.parse_args()
 
@@ -75,6 +94,7 @@ def report(s,out,mode,extra=None):
         if data[k]['total']:print(label+'　'+'　'.join(f'{k2} {n}' for k2,n in data[k]['counts'].items()))
     if data['pending']:print('未结　'+'，'.join(data['pending']))
     print('待查事实',data['facts']['counts'].get('待核实',0),'｜记录的全局缺口',data['gaps'])
+    print('可达性线索 {candidates} ｜待检查 {open} ｜追踪模型 {models}'.format(**data['reach']))
     if extra:print(encode(extra))
     print('工作目录',str(out))
 
@@ -102,6 +122,21 @@ def tasks(s,a):
                 if not accept(p):continue
                 hits=[k for l,h,k in ranges[p] if l<=line<=h]
                 if not hits or a.all:yield dict(path=p,line=line,type=typ,token=token,overlap=hits)
+    elif kind in ('entries','tests','edges','docs','reach','traces','chapters','unlinked','bridges','coverage'):
+        from paths import correlate
+        from edition import bridges,hints
+        if kind in ('entries','tests','edges','docs'):rows=s['discovery'][kind]
+        elif kind=='reach':
+            rows=(r for r in correlate(s)['candidates'] if a.all or r['status'] in ('待检查','复核'))
+        elif kind=='traces':rows=correlate(s)['traces']
+        elif kind=='bridges':rows=bridges(s)
+        elif kind=='coverage':rows=(q for q in hints(s) if a.all or q['group']=='待反查入口与结果')
+        elif kind=='chapters':rows=public_data(s)['guide']['chapters']
+        else:
+            linked={e['via'] for i,f in s['flows'].items() if current(s,'flows',i) for e in f['edges']}
+            rows=(r if a.all else {k:r[k]for k in ('id','feature','event','status')} for i,r in s['facts'].items() if i not in linked)
+        for item in rows:
+            if a.path.casefold() in encode(item).casefold():yield item
     elif kind=='modules':
         yield from (r for r in module_map(s)['groups'] if a.path.lower() in r['id'].lower())
     elif kind=='stale':
@@ -126,6 +161,9 @@ def tasks(s,a):
             if a.all or not done:yield dict(**row,disposition=label,linked=linked)
 
 def query(s,a):
+    if a.kind is None or a.kind=='reviews':
+        for spec in s['discovery']['risks']:
+            if spec['id']==a.key:yield {'kind':'reach','record':spec}
     sections=(a.kind,) if a.kind else MAIN+('units','reverse','units_review','files_review')
     exact=[(k,a.key) for k in sections if a.key in s[k]]
     if exact:
@@ -145,6 +183,15 @@ def query(s,a):
                     result.extend([('units',i),('units_review',i)])
                     result.extend(('expectations',r) for r in g['by_unit'][i])
                 if k=='flows':result.extend(('facts',r['via']) for r in row['edges'])
+                from records import dependencies
+                if k in ('traces','reviews','crosswalk','chapters','experiments','gaps'):
+                    result.extend(dependencies(k,row))
+                    if k=='traces':
+                        from paths import solve
+                        yield {'kind':'result','record':solve(s,row)}
+                if k=='facts':
+                    for cat in ('traces','reviews','crosswalk','chapters','experiments','gaps'):
+                        result.extend((cat,j)for j,aux in s[cat].items() if ('facts',i) in dependencies(cat,aux))
             for k,i in list(result):
                 if k=='checks':
                     result.append(('expectations',s[k][i]['expectation']))
@@ -209,6 +256,19 @@ def run(a):
             page(a,list(tasks(s,a)));return 0
         if a.action=='query':
             page(a,list(query(s,a)));return 0
+        if a.action=='impact':
+            from model import graph_index,propagate
+            from records import invalidate
+            from collections import defaultdict
+            changed=defaultdict(set)
+            for i in a.keys:
+                kind=next((k for k in MAIN if i in s[k]),None)
+                need(kind,'未知记录 '+i)
+                changed[kind].add(i)
+            old=set(s['stale'])
+            propagate(s,graph_index(s),changed);invalidate(s,changed)
+            print(encode(dict(base=s['seq'],if_changed=a.keys,additional_review={k:r for k,r in s['stale'].items() if k not in old},previously_stale=sorted(old)),True))
+            return 0
         if a.action=='history':
             if a.seq is not None:
                 row=con.execute('SELECT seq,time,memo,edits,payload FROM events WHERE seq=?',(a.seq,)).fetchone()
@@ -228,15 +288,53 @@ def run(a):
             docs=parse_doc_args(a.doc,loc['documents'])
             before=s['meta']['snapshot']
             now=scan_existing(s,out,docs)
-            updated=(s['inventory']!=now['inventory'] or s['signals']!=now['signals'])
+            updated=(s['inventory']!=now['inventory'] or s['signals']!=now['signals'] or s['discovery']!=now['discovery'])
             diff=rescan(s,now,docs,a.revision)
             validate_relations(s)
             if before!=s['meta']['snapshot'] or a.doc or a.revision or updated:
                 commit(con,s,'刷新快照',list(s['stale']),diff)
             publish(s,out);report(s,out,a.json,{k:len(v) for k,v in diff.items()});return 0
-        if a.action in ('render','check'):
+        if a.action=='probe':
+            from controls import run_probe
+            validate_snapshot(s,out)
+            exp=run_probe(s,a)
+            if not a.record:
+                print(encode(exp,True));return 0
+            need(a.record not in s['experiments'],'实验编号已使用，请为新实验另分配编号')
+            packet={'memo':'保存本地条件对照','experiments':[exp]}
+            memo,events=apply_patch(s,packet)
+            commit(con,s,memo,events,packet);publish(s,out)
+            report(s,out,a.json,exp);return 0
+        if a.action=='trace':
+            from paths import solve
+            validate_snapshot(s,out)
+            if a.file:
+                need(not a.id,'请仅指定已登记 ID 或 --file')
+                row=from_file(a.file)
+                apply_patch(s,{'traces':[row],'base':s['seq']})
+                selected=[s['traces'][row['id']]]
+            elif a.id:
+                need(a.id in s['traces'],'未找到追踪编号')
+                selected=[s['traces'][a.id]]
+            else:selected=list(s['traces'].values())
+            print(encode([solve(s,r)for r in selected],True));return 0
+        if a.action=='excerpt':
+            from delivery import excerpt
+            excerpt(s,out,a.path,a.lines,a.to);return 0
+        if a.action in ('render','check','deliver'):
             validate_snapshot(s,out)
             validate_relations(s)
+            if a.action=='deliver':
+                from delivery import deliver
+                todo=progress(s)['pending']
+                if todo and not a.partial:
+                    report(s,out,a.json,{'published':False})
+                    return 3
+                publish(s,out)
+                extra=deliver(s,out,a.to,a.with_docs)
+                report(s,out,a.json,extra)
+                if not a.json:print('已生成',extra['output'])
+                return 0
             if a.action=='render':publish(s,out)
             report(s,out,a.json)
             return 3 if a.action=='check' and a.strict and progress(s)['pending'] else 0
@@ -251,7 +349,15 @@ def run(a):
         need(docs==s['docs'],'原文已变，请先 refresh')
         if a.action=='restore':
             from handoff import restore
+            original_version=packet.get('version') if isinstance(packet,dict) else None
             memo,events,packet=restore(s,packet)
+            if a.supplements:
+                from handoff import supplements
+                need(original_version=='0.4.0','旧版增补仅用于 v0.4.0')
+                supplement=supplements(s,a.supplements)
+                _,more=apply_patch(s,supplement)
+                events.extend(more)
+                packet['supplements']=supplement
         else:memo,events=apply_patch(s,packet)
         dry=getattr(a,'dry_run',False)
         if not getattr(a,'defer',False):validate_snapshot(s,out)
@@ -262,5 +368,5 @@ def run(a):
 
 if __name__=='__main__':
     try:sys.exit(run(parse()))
-    except (OSError,ValueError,KeyError,TypeError,IndexError,OverflowError,sqlite3.Error) as err:
+    except (OSError,ValueError,KeyError,TypeError,IndexError,OverflowError,RecursionError,sqlite3.Error) as err:
         print('操作失败，'+str(err),file=sys.stderr);sys.exit(2)

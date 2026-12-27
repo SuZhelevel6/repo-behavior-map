@@ -4,9 +4,10 @@ from collections import Counter,defaultdict
 from pathlib import Path
 from sources import need, digest, SIGNATURE, read_source, snapshot
 
-VERSION='0.4.0'
-KIND=('facts','expectations','checks','reverse','units_review','files_review','flows','gaps')
-MAIN=('facts','expectations','checks','flows','gaps')
+import records
+VERSION='0.5.0'
+KIND=('facts','expectations','checks','reverse','units_review','files_review','flows','gaps')+records.EXTRA
+MAIN=('facts','expectations','checks','flows','gaps')+records.EXTRA
 FACT_STATES=('源码确认','运行确认','待核实')
 RESULTS=('符合','相反','未见','待验','歧义')
 REVERSE=('已写','不同','部分','未写','界外','待定')
@@ -21,7 +22,7 @@ KEYS={
  'units_review':'id label reason',
  'files_review':'id label reason',
  'flows':'id title start edges description',
- 'gaps':'id text',
+ **records.KEYS,
 }
 
 def text(v,at,limit=12000):
@@ -95,13 +96,15 @@ def evidence(s,e,at,cache):
 def clean_row(s,section,raw,cache):
     row=dict(obj(raw,section,KEYS[section]))
     idx=text(row.get('id'),section+'.id',1024)
-    if section in MAIN or section=='reverse':ident(idx,section)
+    if section in MAIN or section=='reverse':
+        ident(idx,section)
+        need(idx not in ('constructor','prototype','__proto__','project'),section+' 使用了保留编号')
     if section=='files_review':idx=file_id(s,idx)
     row['id']=idx
     where=section+'/'+idx
     required={'facts':'feature event when action outcome','expectations':'text',
               'checks':'reason','reverse':'reason','units_review':'reason','files_review':'reason',
-              'flows':'title start','gaps':'text'}
+              'flows':'title start',**records.REQUIRED}
     for k in required[section].split():row[k]=text(row.get(k),where+'.'+k)
     if section in ('facts','checks'):
         row['evidence']=[evidence(s,e,where,cache) for e in arr(row.get('evidence',[]),where+'.evidence')]
@@ -147,6 +150,7 @@ def clean_row(s,section,raw,cache):
             if node in reached:continue
             reached.add(node);todo.extend(adj.get(node,()))
         need(set(adj).issubset(reached),where+' 有无法从起点到达的路径 '+str(sorted(set(adj)-reached)))
+    if section in records.KEYS:records.normalize(section,row,where)
     return row
 
 def setup(title,root,scope,topic,variant,revision,github,docs,scanned):
@@ -251,6 +255,7 @@ def rescan(s,scanned,docs,revision=None):
             if i not in mod['checks'] and (newunits.keys()-oldunits.keys() or oldunits.keys()-newunits.keys()):
                 mark(s,'checks',i,'文档结构变化，重查约束');mod['checks'].add(i)
     propagate(s,g,mod)
+    records.change_input(s,scanned,codes,units)
     s.update(scanned)
     s['local']['documents']=docs
     s['meta']['snapshot']=snapshot(s['meta'],new,s['docs'])
@@ -303,6 +308,7 @@ def validate_relations(s):
             k=edge['via']
             need(k in s['facts'],f['id']+' 找不到路径所需的行为 '+k)
             if current(s,'flows',f['id']):need(current(s,'facts',k),f['id']+' 流程含待复核的行为 '+k)
+    records.validate(s)
     return g
 
 def changed_rows(s, incoming, removed):
@@ -322,6 +328,7 @@ def changed_rows(s, incoming, removed):
         if kind=='expectations':
             for unit in s[kind][i]['units']:mark(s,'units_review',unit,'预期已移除')
     propagate(s,g,changed)
+    records.invalidate(s,changed)
 
 def apply_patch(s,packet):
     obj(packet,'批次',' '.join(KIND)+' notes retire base memo snapshot')
@@ -415,6 +422,10 @@ def progress(s,g=None):
         count=sum(a['counts'].get(k,0) for k in states)
         if count:blocks.append(str(count)+label)
     if s['stale']:blocks.append(str(len(s['stale']))+' 条过期记录')
+    alerts=[x for x in s['discovery']['risks'] if x['priority']!='参考']
+    todo=sum(not current(s,'reviews',x['id']) for x in alerts)
+    stats['reach']={'candidates':len(alerts),'open':todo,'models':len(s['traces'])}
+    if todo:blocks.append(str(todo)+' 个可达性线索待查')
     stats['pending']=blocks
     stats['work_state']='阶段结果' if blocks else '已知清单已处理'
     return stats
@@ -456,4 +467,9 @@ def public_data(s):
     d['decisions']={k:require_result(s,g,k) for k in s['expectations']}
     d['classifications']={i:dispositions(s,'reverse',i) for i in s['facts']} if s['docs'] else {}
     d['index']={k:{x:list(dict.fromkeys(v)) for x,v in index.items()} for k,index in g.items() if k in ('by_fact','by_expected','by_unit','by_flow')}
+    from paths import correlate
+    d['reachability']=correlate(s)
+    d['engineering']={k:v for k,v in s['discovery'].items() if k not in ('risks','previews')}
+    from edition import guide
+    d['guide']=guide(s,d)
     return d

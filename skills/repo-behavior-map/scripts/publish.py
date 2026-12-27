@@ -28,14 +28,14 @@ def heading(d,name):
 def first(s,d):
     p=d['progress']
     rows=heading(d,'阅读入口')
-    rows+=['[打开交互报告](report.html)　 [现状需求](requirements.md)　 [UX 路径](ux.md)　 [模块关系](modules.md)　 [核对与反查](audit.md)　 [结构化记录](review.json)','','## 进度','']
+    rows+=['[打开交互报告](report.html)　 [产品需求文档](product.md)　 [逐条行为](requirements.md)　 [UX 路径](ux.md)　 [流程可达性](reachability.md)　 [遗漏与复核](review.md)　 [模块关系](modules.md)　 [核对与反查](audit.md)　 [工程与证据](coverage.md)　 [结构化记录](review.json)','','## 进度','']
     for label,k in [('源文件','files'),('现状行为','facts'),('文档片段','units'),('预期场景','expectations'),('行为反查','reverse')]:
         if k in ('units','expectations','reverse') and not s['docs']:continue
         section=p[k]
         rows.append('- '+label+'　'+str(section['total'])+'　'+'、'.join(t+' '+str(n) for t,n in section['counts'].items()))
     rows+=['','## 剩余工作','']+['- '+v for v in p['pending']]
     if not p['pending']:rows.append('当前已知记录已处置。仍需注意下列未决问题。')
-    for r in d['gaps']:rows.append('- '+safe(r['id'])+'　'+safe(r['text']))
+    for r in d['gaps']:rows.append('- '+safe(r['id'])+'　'+('〔复核〕' if not current(s,'gaps',r['id']) else '')+safe(r['text']))
     rows+=['','## 工程分组','', '| 模块或路径 | 候选文件 | 文本行 | 批次 |','| --- | ---: | ---: | --- |']
     for x in s['inventory']['modules']:
         ids=x['batches']
@@ -104,7 +104,7 @@ def modules(s,d):
         rows+=['']
     return rows
 
-def diagram(flow):
+def diagram(flow,s=None):
     labels=dict.fromkeys([flow['start']]+[st for e in flow['edges'] for st in (e['from'],e['to'])])
     ids={s:'N'+str(i) for i,s in enumerate(labels)}
     yield '```mermaid'
@@ -113,7 +113,9 @@ def diagram(flow):
         title=re.sub(r'[^0-9a-zA-Z\u4e00-\u9fa5 ._\\-]',' ',state).strip() or n
         yield f'  {n}["{title}"]'
     for e in flow['edges']:
-        yield f"  {ids[e['from']]} -->|{e['via']}| {ids[e['to']]}"
+        txt=s['facts'][e['via']]['event'][:25] if s else ''
+        msg=re.sub(r'[^0-9a-zA-Z\u4e00-\u9fa5 ._-]',' ',txt)
+        yield f"  {ids[e['from']]} -->|\"{e['via']} {msg}\"| {ids[e['to']]}"
     yield '```'
 
 def action_and_result(r):
@@ -122,18 +124,25 @@ def action_and_result(r):
 
 def journeys(s,d):
     rows=heading(d,'UX 逻辑')
+    rows+=['点击流程编号逐步查看，也可按图和转换表核对。模型条件另见[可达性分析](reachability.md)。分支可能并行，不能从连线位置推断实际调度次序。','']
+    if d['guide']['cross']:
+        rows+=['## 跨功能路径','']+['- '+link('flows',k)+'　'+safe(s['flows'][k]['title']) for k in d['guide']['cross']]+['']
+    if d['flows']:rows+=['## 流程目录','']+['- '+link('flows',f['id'])+'　'+safe(f['title'])for f in d['flows']]+['']
     covered=set()
     for f in d['flows']:
         i=f['id']
         rows+=[record_id(f),'## '+safe(i)+'　'+safe(f['title']),'']
+        rows+=['[逐步查看](report.html#'+i+')　'+str(len(f['edges']))+' 条转换','']
         if not current(s,'flows',i):rows+=['> 这条路径已失效，下面保留上次记录供复核。','']
         if f.get('description'):rows+=[safe(f['description']),'']
-        if len(f['edges'])<=65:rows+=list(diagram(f))+['']
+        if len(f['edges'])<=65:rows+=list(diagram(f,s))+['']
+        else:rows+=['此流程较大，全图可在交互页查看。这里保留所有转换。','']
         rows+=['| 当前状态 | 事件与条件 | 动作与反馈 | 下一状态 | 依据 |','|---|---|---|---|---|']
         for e in f['edges']:
             k=e['via'];covered.add(k)
             r=s['facts'][k]
-            rows+=['| '+' | '.join([safe(e['from']),safe(r['event']+'，'+r['when']),safe(action_and_result(r)),safe(e['to']),link('facts',k)])+' |']
+            tag='复核' if not current(s,'facts',k) else r['status']
+            rows+=['| '+' | '.join([safe(e['from']),safe(r['event']+'，'+r['when']),safe(action_and_result(r)),safe(e['to']),link('facts',k)+' '+tag])+' |']
         rows+=['']
     if len(covered)!=len(s['facts']):rows+=['## 尚未编入显式路径的行为','','这些行为仍可从独立步骤阅读。没有依据时不猜测它们的连接顺序。','']
     for i,r in s['facts'].items():
@@ -170,22 +179,33 @@ def audit(s,d):
             rows+=['','## '+title,'']+['- '+safe(x) for x in items]
     return rows
 
-def publish(s,out):
+def artifacts(s):
+    import documents
     data=public_data(s)
     payload=encode(data).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
     def get(name):return (ASSETS/name).read_text(encoding='utf-8')
-    html=get('report.html').replace('%%STYLE%%',get('report.css')).replace('%%APP%%',get('report.js')).replace('%%PAYLOAD%%',payload)
+    js="'use strict';\n(()=>{\n"+'\n'.join(get(name) for name in ('report.js','chapter.js','reader.js'))+'})();\n'
+    html=get('report.html').replace('%%STYLE%%',get('report.css')).replace('%%APP%%',js).replace('%%PAYLOAD%%',payload)
     objects={
       'inventory.json':encode(dict(s['inventory'],files=list(s['files'].values())),True)+'\n',
       'signals.jsonl':''.join(encode(dict(zip(('path','line','kind','token'),r)))+'\n' for r in s['signals']),
       'review.json':encode(data,True)+'\n',
       'INDEX.md':'\n'.join(first(s,data))+'\n',
       'requirements.md':'\n'.join(requirements(s,data))+'\n',
+      'product.md':'\n'.join(documents.product(s,data))+'\n',
+      'review.md':'\n'.join(documents.issues(s,data))+'\n',
+      'coverage.md':'\n'.join(documents.boundaries(s,data))+'\n',
+      'reachability.md':'\n'.join(documents.reach(s,data))+'\n',
       'modules.md':'\n'.join(modules(s,data))+'\n',
       'ux.md':'\n'.join(journeys(s,data))+'\n',
       'audit.md':'\n'.join(audit(s,data))+'\n',
       'report.html':html,
     }
+    return data,objects
+
+def publish(s,out):
+    data,objects=artifacts(s)
     for name in objects:
         if (out/name).is_symlink() or (out/name).is_dir():raise ValueError('导出目标不安全：'+name)
     for name,content in objects.items():atomic(out/name,content)
+    return data

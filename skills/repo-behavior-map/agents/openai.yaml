@@ -1,4 +1,4 @@
 interface:
   display_name: "项目行为分析"
-  short_description: "从项目或模块还原需求与交互逻辑，逐条对照需求文档并保留代码证据。"
-  default_prompt: "使用 $repo-behavior-map 分析当前项目，整理现状需求、UX 路径和未核实项。有需求文档时请双向核对并生成交互报告。"
+  short_description: "按项目或模块还原业务与交互，追踪不可达分支、核对需求并生成离线审阅包。"
+  default_prompt: "使用 $repo-behavior-map 分析当前项目，交付需求说明、跨功能 UX 流程、可达性检查、优先复核清单和可续查的交互报告。有原文时双向核对。"

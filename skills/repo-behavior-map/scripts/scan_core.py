@@ -39,7 +39,7 @@ LANG = {
         'Dart': 'dart', 'PHP': 'php', 'Ruby': 'rb', 'Lua': 'lua',
         'SQL': 'sql', 'Protobuf': 'proto', 'GraphQL': 'graphql gql',
         'Text': 'txt', 'SwiftUI': 'swiftui',
-        'Shell': 'sh zsh bash', 'CMake': 'cmake', 'Markdown': 'md mdx',
+        'Shell': 'sh zsh bash', 'CMake': 'cmake', 'Markdown': 'md mdx markdown',
         'YAML': 'yml yaml', 'TOML': 'toml', 'JSON': 'json jsonc', 'reStructuredText': 'rst',
         'MSBuild': 'csproj fsproj vbproj'
     }.items() for ext in group.split()

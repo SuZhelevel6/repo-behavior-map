@@ -1,8 +1,6 @@
-'use strict';
-(()=>{
 const $=i=>document.getElementById(i);
 const data=JSON.parse($('model').textContent),m=data.meta,p=data.progress,hasDocs=data.units.length>0;
-const tables=['facts','expectations','checks','units','flows','reverse','units_review','gaps'];
+const tables=['facts','expectations','checks','units','flows','reverse','units_review','gaps','traces','reviews','experiments','chapters','crosswalk'];
 const entries=Object.fromEntries(tables.map(t=>[t,new Map(data[t].map(r=>[r.id,r]))]));
 const get=(t,k)=>entries[t]?.get(k);
 const listed=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key)?obj[key]:[];
@@ -11,7 +9,7 @@ const stale=(t,k)=>data.stale[t+'/'+k]||[];
 const fState=r=>stale('facts',r.id).length?'复核':r.status;
 const cState=r=>stale('checks',r.id).length?'复核':r.result;
 const rev=k=>data.classifications[k]||'待归类';
-const rubrics={facts:'现状需求',flows:'UX 路径',modules:'模块关系',expectations:'需求核对',reverse:'行为反查',units:'原文',checks:'核对记录',gaps:'缺口',issues:'进度与待办'};
+const rubrics={traces:'条件追踪',signals:'可达性线索',queue:'复核任务',experiments:'对照记录',facts:'现状需求',flows:'UX 路径',modules:'模块关系',expectations:'需求核对',reverse:'行为反查',units:'原文',checks:'核对记录',gaps:'缺口',issues:'进度与待办'};
 const stage=$('stage'),dialog=$('drawer'),detail=$('detail');
 const drafts=new Map()
 function updateBadge(){
@@ -54,7 +52,7 @@ function notesPanel(){
  function refreshList(){
   panel.replaceChildren();draft.textContent='待导出 '+drafts.size+' 条';exportAll.disabled=!drafts.size
   for(const [k,v] of drafts){
-   const kind=['facts','expectations','checks','gaps'].find(t=>get(t,k))
+   const kind=['facts','expectations','checks','gaps','traces'].find(t=>get(t,k))
    if(kind)btn(panel,k,()=>openRecord(kind,k),'id')
    else make(panel,'b','项目')
    para(panel,v,'soft')
@@ -77,8 +75,8 @@ const para=(e,s,cl)=>make(e,'p',s,cl);
 const btn=(e,t,fn,cl)=>{const b=make(e,'button',t,cl);b.type='button';b.addEventListener('click',fn);return b};
 const row=(e,cl='row')=>make(e,'div',null,cl);
 function badge(parent,s){
- const c=['符合','源码确认','运行确认','已写','已查','已拆','已知清单已处理'].includes(s)?'ok':
- ['相反','不同'].includes(s)?'bad':['待定','歧义','复核','部分','待验','未见','待核实','待澄清','待查','待归类','阶段结果'].includes(s)?'warn':s==='未写'?'info':'';
+ const c=['模型可达','已连通','已定位','符合','源码确认','运行确认','已写','已查','已拆','已知清单已处理'].includes(s)?'ok':
+ ['相反','不同','限定阻断','未实现'].includes(s)?'bad':['条件待验','链路缺口','搜索截断','待检查','待验证','仅非生产路径','起点待证','待定','歧义','复核','部分','待验','未见','待核实','待澄清','待查','待归类','阶段结果'].includes(s)?'warn':s==='未写'?'info':'';
  return make(parent,'span',s,'status '+c);
 }
 function dropdown(e,label,choices,current,on){
@@ -146,7 +144,7 @@ function openRecord(t,id,push=false){
  $('back').disabled=prev.length<2;$('trail').textContent=rubrics[t]||'详情';detail.replaceChildren();
  const header=row(detail,'infohead');
  make(header,'span',id,'id');
- if(t!=='units')noteForm(detail,id)
+ if(!['units','signals','queue','files_review'].includes(t))noteForm(detail,id)
  const st=stale(t,id);
  if(st.length)para(detail,'复核前保留下列旧记录。'+st.join('、'),'warnbox');
  if(t==='facts'||t==='reverse'){
@@ -167,7 +165,7 @@ function openRecord(t,id,push=false){
   const owners=listed(data.module_map.by_fact,id)
   if(owners.length){
    const bar=row(detail,'refs')
-   for(const name of owners)btn(bar,name+' ↗',()=>{dialog.close();choose('modules',{module:name})},'id')
+   for(const name of owners)btn(bar,name+' ↗',()=>{dialog.close();choose('co',{module:name})},'id')
   }
   cite(detail,f.evidence,stale('facts',id).length);
   const checks=linkIndex('by_fact',id);
@@ -195,7 +193,15 @@ function openRecord(t,id,push=false){
   para(detail,r.text,'soft');
   if(note)para(detail,note.reason,'sub');
   make(detail,'h3','拆出的预期');refs(detail,'expectations',linkIndex('by_unit',id));
- }else if(t==='gaps'){make(header,'h2','待查问题');para(detail,r.text)}
+ }else if(t==='gaps'||t==='queue'){
+  const g=issueById.get(id)
+  if(g)gapDetail(g,header)
+  else {make(header,'h2','历史复核记录');para(detail,r.text)}
+ }else if(t==='signals')signalDetail(r,header)
+ else if(t==='traces')traceDetail(r,header)
+ else if(t==='experiments')experimentDetail(r,header)
+ else {make(header,'h2',r.title||r.event||id);para(detail,r.reason||r.intro||'')}
+ if(t==='facts'||t==='reverse')moreForFact(id)
  const opinions=data.notes.filter(n=>n.target===id)
  if(opinions.length){make(detail,'h3','人工意见');for(const n of opinions)para(detail,n.author+'　'+n.text+'　｜　'+n.snapshot.slice(0,12),'soft')}
  if(!dialog.open)dialog.showModal();dialog.scrollTop=0
@@ -373,7 +379,7 @@ function flows(opts){
      for(const e of path){
       const x=make(walked,'div',null,'step'),r=get('facts',e.via)
       make(x,'h4',e.from+' → '+e.to)
-      para(x,r.event+'，'+r.when+'。'+r.outcome)
+      para(x,r.event+' · '+r.when+' → '+r.outcome)
       btn(x,e.via+'　查看依据',()=>openRecord('facts',e.via))
      }
     }
@@ -484,7 +490,8 @@ function issues(){
   pageList(row(st,''),items,(el,[target,why])=>{
    const i=target.indexOf('/'),k=target.slice(0,i),id=target.slice(i+1)
    const kind=k==='units_review'?'units':k
-   if(kind==='flows'&&get(kind,id))statusRow(el,id,why.join('、'),'交互路径',['复核'],()=>openFlow(id))
+   if(!['facts','expectations','checks','units','flows','reverse','gaps','traces'].includes(kind))para(el,target+'　'+why.join('、'))
+   else if(kind==='flows'&&get(kind,id))statusRow(el,id,why.join('、'),'交互路径',['复核'],()=>openFlow(id))
    else if(get(kind,id))statusRow(el,id,why.join('、'),rubrics[kind]||'复核',['复核'],()=>openRecord(kind,id))
    else para(el,target+'　'+why.join('、'))
   })
@@ -520,42 +527,3 @@ function issues(){
  const old=Object.entries(data.retired)
  if(old.length){const z=fold(stage,'已归档的历史编号　'+old.length);for(const [name,why] of old)para(z,name+'　'+why)}
 }
-$('tagline').textContent='本地快照　'+m.snapshot.slice(0,12)+'　/　记录版本 '+data.seq
-$('title').textContent=m.title
-$('scope').textContent=(m.scope==='.'?'整仓可取证':'只读目录　'+m.scope)+(m.topic?'　/　'+m.topic:'')
-$('caption').textContent=(hasDocs?'原文对照':'无文档还原')+'　·　'+(/^[a-f0-9]{40}$/i.test(m.revision)?m.revision.slice(0,10):m.revision)+'　·　变体 '+m.variant
-$('workstate').textContent=p.work_state;$('workstate').className='status '+(p.pending.length?'warn':'ok')
-$('source').textContent='项目行为分析 '+data.version+'　/　静态推断不代表运行验收'
-$('notice').textContent=(p.stale?'有 '+p.stale+' 条旧记录待复核。':'')+(p.facts.counts['待核实']?'另有 '+p.facts.counts['待核实']+' 条行为待核实。':'')+
- (hasDocs?'判断仅适用于已列出的场景。原文、行为和反例分别留存。':'未指定需求基线。下列行为来自当前实现，产品原意需另行核实。')
-const controls={}
-function choose(which,opts={},scroll=true){
- stage.replaceChildren()
- for(const [k,el] of Object.entries(controls)){
-  if(which===k)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')
- }
- if(['facts','reverse','expectations'].includes(which))featureList(which,opts)
- if(which==='flows')flows(opts)
- if(which==='modules')modules(opts)
- if(which==='units')units(opts)
- if(which==='issues')issues()
- if(scroll)stage.scrollIntoView({block:'start'})
-}
-const pages=hasDocs?['facts','flows','modules','expectations','reverse','units','issues']:['facts','flows','modules','issues']
-for(const k of pages)controls[k]=btn($('tabs'),rubrics[k],()=>choose(k))
-function metric(label,value,description,target='issues',state='*'){
- const a=btn($('stats'),'',()=>choose(target,{state}))
- make(a,'span',label);make(a,'b',String(value));make(a,'small',description)
-}
-metric('现状行为',p.facts.total,'涉及 '+new Set(data.facts.map(r=>r.feature)).size+' 个功能条目','facts')
-metric('交互路径',p.flows,'关联 '+new Set(data.flows.flatMap(f=>f.edges.map(e=>e.via))).size+' 条行为','flows')
-if(hasDocs){
- metric('预期场景',p.expectations.total,'来自 '+p.units.total+' 个原文片段','expectations')
- const risk=p.expectations.counts['相反']||0
- metric('存在反例',risk,'按预期汇总，不重复计数','expectations',risk?'相反':'*')
- const count=p.reverse.counts['未写']||0
- metric('原文未写',count,'另有 '+(p.reverse.counts['部分']||0)+' 条只写了部分','reverse',count?'未写':'*')
-}else metric('候选文件',p.files.total,'未识别 '+data.unknown.length+' 项')
-metric('旧记录待复核',p.stale,'有 '+p.gaps+' 条全局缺口')
-choose(p.facts.total?'facts':(hasDocs?'units':'issues'),{},false)
-})();

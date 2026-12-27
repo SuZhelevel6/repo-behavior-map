@@ -3,16 +3,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>项目行为与需求核对</title><style>%%STYLE%%</style></head>
-<body>
-<header class="frame">
-<div class="brand"><svg width="31" height="31" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 8v13q0 6 6 6h14M8 16h9l11-8"/><circle cx="8" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="27" r="4" fill="currentColor"/></svg>项目行为分析</div>
-<div id="tagline"></div>
+<body id="top">
+<header class="frame" id="mast">
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 8v13q0 6 6 6h14M8 16h9l11-8"/><circle cx="8" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="8" r="4" fill="var(--paper)"/><circle cx="28" cy="27" r="4" fill="currentColor"/></svg><span id="head-name"></span><span class="scopeNote" id="head-scope"></span></div>
+  <div class="row"><span id="header-status"></span><button type="button" id="notes-panel" class="notes-link">审核意见</button></div>
 </header>
-<main class="frame">
-<div class="hero"><div><div id="scope" class="fine"></div><h1 id="title"></h1><div id="caption"></div></div>
-<span id="workstate" class="status"></span></div>
-<div id="stats"></div><div class="between"><div id="notice" role="status"></div><button type="button" class="notes-link" id="notes-panel">审核意见</button></div>
-<div class="tabs" role="navigation" aria-label="阅读视图" id="tabs"></div>
+<main class="frame" id="reader">
+<nav class="tabs" id="tabs" aria-label="分析视图"></nav>
 <div id="stage"></div>
 <footer><div id="source"></div><a href="#top" id="toTop">回到开头 ↑</a></footer>
 </main>
