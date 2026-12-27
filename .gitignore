@@ -1,0 +1,30 @@
+# Local installs, build outputs and Python tooling
+.DS_Store
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+.coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+
+# Outputs and private per-project workspaces
+/dist/
+/build/
+/tmp/
+/work/
+/backups/
+.rbm/
+.codegraph/
+*.sqlite*
+*.zip
+*.bundle
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
